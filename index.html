@@ -207,6 +207,7 @@ footer p{max-width:78ch;margin:16px auto 0}
  <p>Este site não faz parte do Facebook, do Instagram nem da Meta Platforms, Inc. Ele também não é patrocinado, administrado ou aprovado por essas empresas. Facebook, Instagram e Meta são marcas da Meta Platforms, Inc., e as outras marcas citadas pertencem aos seus donos.</p>
  <p>O Colmeia organiza e separa contas. Ele não garante resultado em anúncios nem impede bloqueios, que dependem das regras de cada plataforma. Os perfis mostrados são exemplos.</p>
  <p>Feito a partir de software de código aberto, sob a licença AGPL-3.0. Quem compra pode pedir o código-fonte respondendo ao e-mail da compra.</p>
+ <p id="medida" hidden>Esta página mede quanto do vídeo foi visto. Se você comprar, essa visita fica ligada à sua compra.</p>
  <p id="priv" hidden>Esta página usa o Pixel da Meta para medir os anúncios.</p>
 </div></footer>
 <div class="fixo" id="fixo"><a class="btn compra" href="#oferta">Quero o meu multilogin</a></div>
@@ -215,8 +216,10 @@ footer p{max-width:78ch;margin:16px auto 0}
 <script>
 {
 const C=window.COLMEIA||{},$=i=>document.getElementById(i);
+// medidor: conta quais segundos do vídeo foram vistos e avisa o SkalaData. O código da visita vai junto no pagamento
+const hex20=()=>[...crypto.getRandomValues(new Uint8Array(10))].map(x=>x.toString(16).padStart(2,'0')).join(''),med=/^https?:\/\/[^/]+\/v\/[\w-]{12}$/.test(C.medidor||'')?C.medidor:'',vista=hex20();
 // leva para o pagamento e repassa os códigos de campanha (utm, fbclid) que vieram na página
-const pagar=(()=>{try{const u=new URL(C.checkout);if(u.protocol!='https:')return'';new URLSearchParams(location.search).forEach((v,k)=>{if(/^(utm_|fbclid$|src$|sck$)/.test(k)&&!u.searchParams.has(k))u.searchParams.set(k,v)});return u.href}catch{return''}})();
+const pagar=(()=>{try{const u=new URL(C.checkout);if(u.protocol!='https:')return'';new URLSearchParams(location.search).forEach((v,k)=>{if(/^(utm_|fbclid$|src$|sck$)/.test(k)&&!u.searchParams.has(k))u.searchParams.set(k,v)});if(med)u.searchParams.set('sck','vs'+vista);return u.href}catch{return''}})();
 const hexa='M14 2 26 8.6v13L14 28.2 2 21.6v-13z';
 if(/^\d+$/.test(C.pixel||'')){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init',C.pixel);fbq('track','PageView')}
 const ligaCompra=()=>document.querySelectorAll('.compra').forEach(a=>{a.href=pagar||'#oferta';if(!a.dataset.ok){a.dataset.ok=1;a.addEventListener('click',()=>{if(pagar&&window.fbq)fbq('track','InitiateCheckout',{value:+C.preco||0,currency:'BRL'})})}});if(!pagar)$('semlink').hidden=false;
@@ -228,6 +231,15 @@ $('fatos').innerHTML=['Cookies e senha separados em cada perfil','Um proxy ou VP
 // VSL: abre muda; o toque liga o som e recomeça. Sem pausar e sem pular; o tempo mostrado é o real
 {const v=$('vsl'),som=$('som');let falou=false,fim=false,ja=0;
 const toca=()=>v.play().catch(()=>{});
+if(med){const viu=[],ouviu=[];let somEm=null,clique=null,ult='',ant=-1,naTela=true,q=hex20();try{q=localStorage.colmeiaVisita||(localStorage.colmeiaVisita=q)}catch{}
+ const qs=new URLSearchParams(location.search),tam=()=>Math.round(v.duration)||40,bits=a=>Array.from({length:tam()},(_,i)=>a[i]?'1':'0').join('');
+ new IntersectionObserver(e=>{naTela=e.at(-1).isIntersecting},{threshold:.4}).observe($('tela'));
+ const manda=()=>{if(!viu.length&&clique===null)return;const t=JSON.stringify({s:vista,p:q,v:bits(viu),o:bits(ouviu),som:somEm,c:clique,u:{campanha:qs.get('utm_campaign'),anuncio:qs.get('utm_content'),origem:qs.get('utm_source')}});if(t==ult)return;ult=t;if(!navigator.sendBeacon?.(med,new Blob([t],{type:'text/plain'})))fetch(med,{method:'POST',body:t,keepalive:true,mode:'no-cors'}).catch(()=>{})};
+ v.addEventListener('timeupdate',()=>{if(v.paused||document.hidden)return;const s=Math.min(Math.floor(v.currentTime),tam()-1);if(!v.muted||naTela)for(let i=ant>=0&&s-ant==2?s-1:s;i<=s;i++){viu[i]=1;if(!v.muted)ouviu[i]=1}ant=s});
+ v.addEventListener('ended',()=>{if(!v.muted)viu[tam()-1]=ouviu[tam()-1]=1;ant=-1;manda()});
+ som.addEventListener('click',()=>{somEm??=Math.floor(v.currentTime);ant=-1;setTimeout(manda,300)},true);
+ document.addEventListener('click',e=>{if(e.target.closest('.compra')){clique??=Math.floor(v.currentTime);manda()}},true);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)manda()});addEventListener('pagehide',manda);setInterval(manda,5000)}
 const pinta=()=>{const d=v.duration||40,t=Math.min(v.currentTime,d),f=Math.ceil(d-t);$('barra').style.transform=`scaleX(${t/d})`;$('falta').textContent=fim?'Fim do vídeo':`Faltam 0:${String(f).padStart(2,'0')}`};
 const laco=()=>{pinta();requestAnimationFrame(laco)};laco();
 v.addEventListener('timeupdate',()=>{if(!v.seeking)ja=v.currentTime});
@@ -269,7 +281,7 @@ $('pacote').innerHTML=['O programa Colmeia, para Windows','Uso por tempo ilimita
 $('partes').innerHTML=[['rede',834,'Proxy, VPN e DNS','Escolha por onde cada perfil navega. Um pode sair por São Paulo e outro por Lisboa.','Tela de rede de um perfil'],['cookies',425,'Cookies','Cada perfil guarda os seus. Dá para importar, exportar e copiar.','Tela de cookies com 312 cookies armazenados'],['senha',539,'Senha','Coloque uma senha e o perfil fica criptografado no seu computador.','Tela para definir a senha do perfil'],['2fa',674,'Códigos 2FA','O código de verificação fica junto da conta, sem pegar o celular.','Tela de códigos 2FA do perfil']].map(p=>`<article><h3>${p[2]}</h3><p>${p[3]}</p><div class="tl"><img src="img/${p[0]}.webp" width="1000" height="${p[1]}" loading="lazy" alt="${p[4]}"></div></article>`).join('');
 
 for(const k of['responsavel','email'])if(C[k]){$(k).textContent=C[k];$(k).hidden=false}
-if(/^\d+$/.test(C.pixel||''))$('priv').hidden=false;
+if(/^\d+$/.test(C.pixel||''))$('priv').hidden=false;$('medida').hidden=!med;
 
 // barra do celular aparece depois do vídeo e some na oferta
 const vis=new Set(),fx=new IntersectionObserver(es=>{es.forEach(e=>e.isIntersecting?vis.add(e.target.id):vis.delete(e.target.id));$('fixo').classList.toggle('vai',!vis.size)});['inicio','oferta'].forEach(i=>fx.observe($(i)));
